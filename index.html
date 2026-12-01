@@ -260,7 +260,7 @@ h1 span{background:linear-gradient(100deg,#ffc83d 35%,#fff6d6 50%,#ffc83d 65%) 0
       <div class="chead"><div class="ctit"><span class="live" aria-hidden="true"></span>Torcida ao vivo</div><small>Respeito em primeiro lugar</small></div>
       <div class="stripe" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="msgs" id="msgs" role="log" aria-live="polite"></div>
-      <p class="off hint" id="chatOff" hidden>O chat está indisponível no momento (modo de teste, sem conexão com o servidor).</p>
+      <p class="off hint" id="chatOff" hidden>O chat está indisponível: sem conexão com o servidor.</p>
       <div class="bloq" id="bloq"><div class="tin"><div>
         <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#c4122b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
         <b>Você ficou sem comentar por 10 minutos</b>
@@ -420,13 +420,13 @@ h1 span{background:linear-gradient(100deg,#ffc83d 35%,#fff6d6 50%,#ffc83d 65%) 0
 // Cole aqui os dados do seu app da Web (Firebase Console > Configurações do projeto > Seus apps > Configuração do SDK).
 // Esse arquivo é usado pelo site (/) e pelo painel (/painel/).
 window.FIREBASE_CONFIG = {
-  apiKey: "COLE_AQUI",
-  authDomain: "SEU-PROJETO.firebaseapp.com",
-  databaseURL: "https://SEU-PROJETO-default-rtdb.firebaseio.com",
-  projectId: "SEU-PROJETO",
-  storageBucket: "SEU-PROJETO.firebasestorage.app",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000"
+  apiKey: "AIzaSyD7qkvRFe0Nf-duu8enjlN3Y5oEWKZyEUs",
+  authDomain: "gincana-2026-e2070.firebaseapp.com",
+  databaseURL: "https://gincana-2026-e2070-default-rtdb.firebaseio.com",
+  projectId: "gincana-2026-e2070",
+  storageBucket: "gincana-2026-e2070.firebasestorage.app",
+  messagingSenderId: "1070081512229",
+  appId: "1:1070081512229:web:beed825f603a24c74a80cc"
 };
 </script>
 <script>
@@ -524,7 +524,7 @@ window.FIREBASE_CONFIG = {
       : state.mine ? 'Você já votou na equipe ' + state.names[state.mine] + '. Obrigado!'
       : !aberta() ? 'Votação encerrada. Confira a classificação.'
       : state.pick ? 'Você escolheu: ' + state.names[state.pick]
-      : state.mode === 'demo' ? 'Modo de teste: o voto fica só neste aparelho.'
+      : state.mode === 'demo' ? 'Sem conexão com o servidor. Recarregue a página para votar.'
       : 'Escolha uma equipe. Só um voto por aparelho.');
   }
 
@@ -551,7 +551,7 @@ window.FIREBASE_CONFIG = {
     const choice = state.pick;
     if (!choice || state.busy || deviceVote() || !aberta()) return;
     if (state.mode === 'demo') {
-      saveDevice(choice); state.votes.eu = choice; render(); confetti(choice); return;
+      state.msg = 'Sem conexão com o servidor. Seu voto não foi registrado.'; render(); return;
     }
     state.busy = true; state.msg = 'Enviando seu voto…'; render();
     try {
@@ -567,7 +567,7 @@ window.FIREBASE_CONFIG = {
     state.mode = 'demo'; chatOffline();
     const saved = deviceVote();
     if (saved) state.votes.eu = saved;
-    $('boardHint').textContent = 'Modo de teste: conta apenas o seu voto neste aparelho.';
+    $('boardHint').textContent = 'Classificação indisponível: sem conexão com o servidor.';
     render();
   }
 
