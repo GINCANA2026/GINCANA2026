@@ -415,13 +415,14 @@ h1 span{background:linear-gradient(100deg,#ffc83d 35%,#fff6d6 50%,#ffc83d 65%) 0
 <div id="confete" aria-hidden="true"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 // Cole aqui os dados do seu app da Web (Firebase Console > Configurações do projeto > Seus apps > Configuração do SDK).
 // Esse arquivo é usado pelo site (/) e pelo painel (/painel/).
 window.FIREBASE_CONFIG = {
   apiKey: "COLE_AQUI",
   authDomain: "SEU-PROJETO.firebaseapp.com",
+  databaseURL: "https://SEU-PROJETO-default-rtdb.firebaseio.com",
   projectId: "SEU-PROJETO",
   storageBucket: "SEU-PROJETO.firebasestorage.app",
   messagingSenderId: "000000000000",
@@ -570,6 +571,31 @@ window.FIREBASE_CONFIG = {
     render();
   }
 
+  // ---------- Camada de dados: Realtime Database com a mesma interface usada pelo resto do site ----------
+  function makeDb(rtdb){
+    const refOf = path => { const p = path.split('/'); return p[0] === 'config' ? rtdb.ref('config') : rtdb.ref(p[0] + '/' + p[1]); };
+    const fix = (col, v) => { if (col === 'chat' && v) v = Object.assign({}, v, { msgs: v.msgs ? (Array.isArray(v.msgs) ? v.msgs.filter(Boolean) : Object.keys(v.msgs).map(k => v.msgs[k])) : [] }); return v; };
+    return {
+      rtdb,
+      doc(path){
+        const col = path.split('/')[0], ref = refOf(path);
+        return {
+          set: v => ref.set(v),
+          onSnapshot: (ok, err) => ref.on('value', sn => ok({ exists: sn.exists(), data: () => fix(col, sn.val()), metadata: { fromCache: false } }), err)
+        };
+      },
+      collection(col){
+        return {
+          limit(){ return this; },
+          onSnapshot: (ok, err) => rtdb.ref(col).on('value', sn => {
+            const docs = []; sn.forEach(c => { const v = c.val(); docs.push({ id: c.key, data: () => fix(col, v) }); });
+            ok({ docs, metadata: { fromCache: false } });
+          }, err)
+        };
+      }
+    };
+  }
+
   // ---------- Banimento permanente: bans/<uid> ----------
   function iniciarBan(){
     db.doc('bans/' + uid).onSnapshot(sn => {
@@ -581,16 +607,16 @@ window.FIREBASE_CONFIG = {
   // ---------- Presença: o painel mostra quem está online (presence/<uid>) ----------
   function iniciarPresenca(){
     const tipo = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Celular' : 'Computador', desde = Date.now();
-    const bate = () => { if (document.hidden) return; db.doc('presence/' + uid).set({ t: firebase.firestore.FieldValue.serverTimestamp(), type: tipo, since: desde }).catch(() => {}); };
-    bate(); setInterval(bate, 30000);
-    document.addEventListener('visibilitychange', bate);
-    window.addEventListener('pagehide', () => { db.doc('presence/' + uid).delete().catch(() => {}); });
+    const r = db.rtdb.ref('presence/' + uid);
+    db.rtdb.ref('.info/connected').on('value', sn => { // some sozinho do painel quando a pessoa sai do site
+      if (sn.val() === true) { r.onDisconnect().remove(); r.set({ t: firebase.database.ServerValue.TIMESTAMP, type: tipo, since: desde }).catch(() => {}); }
+    });
   }
 
   async function start(){
     render();
     const cfg = window.FIREBASE_CONFIG;
-    if (!window.firebase || !cfg || !cfg.apiKey || /^COLE/.test(cfg.apiKey)) return demo();
+    if (!window.firebase || !cfg || !cfg.apiKey || /^COLE/.test(cfg.apiKey) || !cfg.databaseURL || /SEU-PROJETO/.test(cfg.databaseURL)) return demo();
     let d;
     try {
       firebase.initializeApp(cfg);
@@ -601,7 +627,7 @@ window.FIREBASE_CONFIG = {
         a.forEach(n => { id += 'abcdefghijklmnopqrstuvwxyz0123456789'[n % 36]; });
         try { localStorage.setItem('gincana2026-id', id); } catch (e) {}
       }
-      uid = id; d = firebase.firestore();
+      uid = id; d = makeDb(firebase.database());
     } catch (e) { return demo(); }
     state.owner = false; // moderação é feita no painel
     db = d; iniciarChat(); iniciarBan(); iniciarPresenca();
