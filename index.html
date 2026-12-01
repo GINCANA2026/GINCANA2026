@@ -272,6 +272,11 @@ h1 span{background:linear-gradient(100deg,#ffc83d 35%,#fff6d6 50%,#ffc83d 65%) 0
         <b>Você foi banido do site</b>
         <p>A organização bloqueou o seu acesso por desrespeitar as regras. O seu voto foi anulado e você não pode mais comentar.</p>
       </div></div></div>
+      <div class="bloq" id="chatFechado"><div class="tin"><div>
+        <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#c4122b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <b>O chat foi fechado</b>
+        <p id="chatMsgTxt">A organização fechou o chat por enquanto. As mensagens continuam aqui para ler.</p>
+      </div></div></div>
       <div class="termos" id="termos"><div class="tin"><div>
         <h3>Termos do chat da torcida</h3>
         <ul>
@@ -446,7 +451,7 @@ window.FIREBASE_CONFIG = {
     return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + (m % 60) + 'min' : (m % 60) + 'min';
   }
   const $ = id => document.getElementById(id);
-  const state = { names: {}, open: true, votes: {}, mine: null, pick: null, mode: 'loading', busy: false, msg: '', round: 0, configOk: false, banned: false };
+  const state = { names: {}, open: true, chatOpen: true, chatMsg: '', ipLock: true, votes: {}, mine: null, pick: null, mode: 'loading', busy: false, msg: '', round: 0, configOk: false, banned: false };
   TEAMS.forEach(t => state.names[t.id] = t.name);
   let db = null, uid = null;
   // Um voto por aparelho. A "rodada" muda quando a organização zera os votos.
@@ -547,6 +552,36 @@ window.FIREBASE_CONFIG = {
     }
   }
 
+  // ---------- Um voto por internet (IP) ----------
+  // Guardamos só uma impressão digital (hash) do IP, nunca o IP em si.
+  function prefixoV6(ip){
+    const p = ip.split('::'), A = p[0] ? p[0].split(':') : [], B = p.length > 1 && p[1] ? p[1].split(':') : [];
+    const full = p.length > 1 ? A.concat(Array(Math.max(0, 8 - A.length - B.length)).fill('0'), B) : A;
+    return full.slice(0, 4).map(x => x.toLowerCase().padStart(4, '0')).join(':');
+  }
+  async function ipHash(){
+    let ip = '';
+    const urls = ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json'];
+    for (const u of urls) {
+      try { const r = await fetch(u, { cache: 'no-store' }); const j = await r.json(); if (j && j.ip) { ip = String(j.ip).trim(); break; } } catch (e) {}
+    }
+    if (!ip) return '';
+    if (ip.indexOf(':') >= 0) ip = 'v6:' + prefixoV6(ip);
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gincana2026|' + ip));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+  }
+  async function travarIp(){
+    let h = '';
+    try { h = await ipHash(); } catch (e) {}
+    if (!h) return 'Não consegui confirmar a sua conexão. Desligue o bloqueador de anúncios, confira a internet e tente de novo.';
+    const ref = db.rtdb.ref('ips/r' + (state.round || 0) + '/' + h);
+    try { await ref.set(uid); return 'ok'; }
+    catch (e) {
+      try { if ((await ref.once('value')).val() === uid) return 'ok'; } catch (e2) {}
+      return 'Esta conexão de internet já registrou um voto. Só é permitido um voto por conexão.';
+    }
+  }
+
   $('vote').onclick = async () => {
     const choice = state.pick;
     if (!choice || state.busy || deviceVote() || !aberta()) return;
@@ -555,6 +590,10 @@ window.FIREBASE_CONFIG = {
     }
     state.busy = true; state.msg = 'Enviando seu voto…'; render();
     try {
+      if (state.ipLock) {
+        const r = await travarIp();
+        if (r !== 'ok') { state.msg = r; state.busy = false; render(); return; }
+      }
       await db.doc('votes/' + uid).set({ team: choice });
       saveDevice(choice); state.mine = choice; state.votes[uid] = choice; state.msg = ''; confetti(choice);
     } catch (e) {
@@ -638,11 +677,15 @@ window.FIREBASE_CONFIG = {
         const c = s.data();
         TEAMS.forEach(t => state.names[t.id] = String((c.names && c.names[t.id]) || t.name));
         state.open = c.open !== false;
+        state.chatOpen = c.chatOpen !== false;
+        state.ipLock = c.ipLock !== false;
+        state.chatMsg = typeof c.chatMsg === 'string' ? c.chatMsg.slice(0, 140) : '';
         state.round = Number(c.round) || 0;
         if (Number(c.deadline) > 0) { PRAZO = Number(c.deadline); window.PRAZO = PRAZO; }
       }
       if (!s.metadata.fromCache) state.configOk = true;
       render();
+      if (typeof chatMostrar === 'function') chatMostrar();
     }, fail);
     db.collection('votes').limit(1000).onSnapshot(q => {
       const votes = {};
@@ -690,7 +733,10 @@ window.FIREBASE_CONFIG = {
     const b = bloqueado() && !state.banned;
     $('banido').classList.toggle('aberto', chat.pronto && state.banned);
     $('bloq').classList.toggle('aberto', chat.pronto && b);
-    const ok = chat.pronto && !b && !state.banned, apto = ok && chat.aceito;
+    const fechado = !state.chatOpen && !state.banned;
+    $('chatMsgTxt').textContent = state.chatMsg || 'A organização fechou o chat por enquanto. As mensagens continuam aqui para ler.';
+    $('chatFechado').classList.toggle('aberto', chat.pronto && fechado);
+    const ok = chat.pronto && !b && !state.banned && state.chatOpen, apto = ok && chat.aceito;
     $('termos').classList.toggle('aberto', ok && !chat.aceito);
     $('nome').classList.toggle('aberto', apto && !chat.nick);
     $('boas').classList.toggle('aberto', apto && !!chat.nick && chat.boas);
@@ -740,6 +786,7 @@ window.FIREBASE_CONFIG = {
     const text = $('texto').value.trim().replace(/\s+/g, ' ').slice(0, 200);
     if (!nick) return nota('Escolha um apelido para aparecer no chat.');
     if (!text) return;
+    if (!state.chatOpen) return chatMostrar();
     if (bloqueado()) return chatMostrar();
     if (ofensivo(nick) || ofensivo(text)) { $('texto').value = ''; $('cont').textContent = '0/200'; return punir(); }
     if (temLink(nick) || temLink(text)) return nota('Links não são permitidos no chat.');
